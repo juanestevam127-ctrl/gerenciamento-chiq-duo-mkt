@@ -3,6 +3,16 @@ import { Cliente, Conteudo, ControlePostagem, WebhookRetryLog, CarouselItem } fr
 const NOCODB_URL = process.env.NOCODB_URL || 'https://evolution-nocodb.5rqumh.easypanel.host';
 const NOCODB_API_TOKEN = process.env.NOCODB_API_TOKEN || 'C2l41lZPrFvg6UrzEpB6bwe0tD5bLMFWeuWjAlZD';
 
+export const DEFAULT_WEBHOOK_INSTAGRAM = 'https://criadordigital-n8n-webhook.5rqumh.easypanel.host/webhook/envia-nao-postagens';
+export const DEFAULT_WEBHOOK_FACEBOOK = 'https://criadordigital-n8n-webhook.5rqumh.easypanel.host/webhook/envia-nao-postagens-facebook';
+
+export function resolveDefaultWebhook(data: { token_facebook?: string | null; id_pagina_facebook?: string | null; webhook?: string | null }): string {
+    const custom = (data.webhook || '').trim();
+    if (custom) return custom;
+    const hasFb = !!(data.token_facebook && String(data.token_facebook).trim());
+    return hasFb ? DEFAULT_WEBHOOK_FACEBOOK : DEFAULT_WEBHOOK_INSTAGRAM;
+}
+
 const TABLES = {
     CLIENTES: process.env.NOCODB_TABLE_CLIENTES || 'mvz746a2z270f7v',
     CONTEUDOS: process.env.NOCODB_TABLE_CONTEUDOS || 'm9uqbp3heblqb41',
@@ -158,7 +168,7 @@ export const nocodb = {
                 'ID Instagram': data.id_instagram,
                 'Horario Postagem': data.horario_postagem || null,
                 'Token Instagram': data.token || null,
-                'Webhook': data.webhook || null,
+                'Webhook': resolveDefaultWebhook(data),
                 'ID Pagina Facebook': data.id_pagina_facebook || null,
                 'Token Facebook': data.token_facebook || null,
             };
@@ -184,9 +194,18 @@ export const nocodb = {
             if (data.id_instagram !== undefined) payload['ID Instagram'] = data.id_instagram;
             if (data.horario_postagem !== undefined) payload['Horario Postagem'] = data.horario_postagem;
             if (data.token !== undefined) payload['Token Instagram'] = data.token;
-            if (data.webhook !== undefined) payload['Webhook'] = data.webhook;
             if (data.id_pagina_facebook !== undefined) payload['ID Pagina Facebook'] = data.id_pagina_facebook;
             if (data.token_facebook !== undefined) payload['Token Facebook'] = data.token_facebook;
+            if (data.webhook !== undefined || data.token_facebook !== undefined) {
+                const isDefaultOrEmpty =
+                    !data.webhook ||
+                    data.webhook.trim() === '' ||
+                    data.webhook === DEFAULT_WEBHOOK_INSTAGRAM ||
+                    data.webhook === DEFAULT_WEBHOOK_FACEBOOK;
+                payload['Webhook'] = isDefaultOrEmpty
+                    ? resolveDefaultWebhook({ token_facebook: data.token_facebook, webhook: '' })
+                    : data.webhook;
+            }
 
             await nocoFetch(
                 `/api/v2/tables/${TABLES.CLIENTES}/records`,

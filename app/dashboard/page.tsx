@@ -322,7 +322,7 @@ export default function DashboardPage() {
                             postTime.setHours(hours, minutes, 0, 0);
 
                             if (isAfter(now, postTime)) {
-                                status = isPartialStories ? 'partial' : 'late';
+                                status = 'late';
                                 stats.atrasados++;
                                 statusDistribution[1].value++;
                             } else {
@@ -393,9 +393,12 @@ export default function DashboardPage() {
     const alerts = useMemo(() => {
         if (!processedData || !mounted) return [];
         const todayStr = getTodayBrazil();
-        // Filter rows for "Today" alerts mainly, or all active alerts in range
+        // Inclui apenas clientes com horário programado (exclui contas de teste sem horário)
         return processedData.rows
-            .filter(r => r.status === 'late' || (r.status === 'pending' && (!r.date || r.date === todayStr)))
+            .filter(r =>
+                Boolean(r.cliente.horario_postagem && r.cliente.horario_postagem.trim() !== '') &&
+                (r.status === 'late' || ((r.status === 'pending' || r.status === 'partial') && (!r.date || r.date === todayStr)))
+            )
             .sort((a, b) => {
                 if (a.status === 'late' && b.status !== 'late') return -1;
                 if (a.status !== 'late' && b.status === 'late') return 1;

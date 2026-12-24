@@ -3,7 +3,8 @@
 import React, { useState, useMemo } from 'react';
 import { 
     Search, ChevronUp, ChevronDown, CheckCircle, Clock, AlertTriangle, 
-    XCircle, FileImage, Video, ExternalLink, Copy, AlertOctagon, Info, Layers
+    XCircle, FileImage, Video, ExternalLink, Copy, AlertOctagon, Info, Layers,
+    Send, Loader2, RefreshCw
 } from 'lucide-react';
 import { Cliente, StoryProgressItem, DuplicidadeInfo } from '@/types/database';
 
@@ -37,6 +38,49 @@ export function DetailedTable({ data }: { data: RowData[] }) {
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
     const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
+    const [firingIds, setFiringIds] = useState<Set<string>>(new Set());
+    const [firedIds, setFiredIds] = useState<Set<string>>(new Set());
+    const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+
+    const handleRowWebhook = async (e: React.MouseEvent, cliente: Cliente) => {
+        e.stopPropagation();
+        if (firingIds.has(cliente.id) || firedIds.has(cliente.id)) return;
+
+        setFiringIds(prev => new Set([...prev, cliente.id]));
+        setRowErrors(prev => {
+            const next = { ...prev };
+            delete next[cliente.id];
+            return next;
+        });
+
+        try {
+            const res = await fetch('/api/webhook-trigger', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clienteId: cliente.id,
+                    id_instagram: cliente.id_instagram,
+                    webhookUrl: cliente.webhook,
+                    trigger: 'manual_table_retry',
+                    timestamp: new Date().toISOString(),
+                }),
+            });
+            if (res.ok) {
+                setFiredIds(prev => new Set([...prev, cliente.id]));
+            } else {
+                const errData = await res.json();
+                setRowErrors(prev => ({ ...prev, [cliente.id]: errData.error || 'Erro ao disparar' }));
+            }
+        } catch {
+            setRowErrors(prev => ({ ...prev, [cliente.id]: 'Erro de conexão' }));
+        } finally {
+            setFiringIds(prev => {
+                const next = new Set(prev);
+                next.delete(cliente.id);
+                return next;
+            });
+        }
+    };
 
     const toggleRow = (id: string) => {
         setExpandedRows(prev => {
@@ -81,9 +125,24 @@ export function DetailedTable({ data }: { data: RowData[] }) {
 
     const StatusBadge = ({ status, isPartial }: { status: string; isPartial?: boolean }) => {
         if (isPartial) {
+            const isOverdue = status === 'late' || status === 'missed';
             return (
-                <span className="px-2 py-0.5 rounded text-xs font-medium bg-amber-500/20 text-amber-300 border border-amber-500/30 flex w-fit items-center gap-1">
-                    <Clock className="w-3 h-3 text-amber-400" /> Stories Parciais
+                <span
+                    className={`px-2 py-0.5 rounded text-xs font-medium flex w-fit items-center gap-1 border ${
+                        isOverdue
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                            : 'bg-amber-500/15 text-amber-200 border-amber-500/30'
+                    }`}
+                >
+                    {isOverdue ? (
+                        <>
+                            <AlertTriangle className="w-3 h-3 text-amber-400" /> Parcial / Atrasado
+                        </>
+                    ) : (
+                        <>
+                            <Clock className="w-3 h-3 text-amber-400" /> Stories Parciais
+                        </>
+                    )}
                 </span>
             );
         }
@@ -429,27 +488,65 @@ export function DetailedTable({ data }: { data: RowData[] }) {
                                                 </div>
                                             </td>
 
-                                            {/* Ação (Expandir) */}
+                                            {/* Ação (Disparar / Expandir) */}
                                             <td className="px-4 py-3.5 text-right">
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        toggleRow(row.cliente.id);
-                                                    }}
-                                                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all inline-flex items-center gap-1 ${
-                                                        isExpanded 
-                                                            ? 'bg-purple-600 text-white border-purple-500 shadow-sm'
-                                                            : row.hasDuplicates
-                                                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30'
-                                                            : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800 hover:text-white'
-                                                    }`}
-                                                >
-                                                    {isExpanded ? (
-                                                        <>Fechar <ChevronUp className="w-3.5 h-3.5" /></>
-                                                    ) : (
-                                                        <>Conferir <ChevronDown className="w-3.5 h-3.5" /></>
+                                                <div className="flex flex-col items-end gap-1">
+                                                    <div className="inline-flex items-center gap-1.5 justify-end flex-wrap">
+                                                        {(row.isPartialStories || row.status === 'late' || row.status === 'missed') && (
+                                                            <button
+                                                                onClick={(e) => handleRowWebhook(e, row.cliente)}
+                                                                disabled={firingIds.has(row.cliente.id) || firedIds.has(row.cliente.id)}
+                                                                title="Disparar webhook para o n8n verificar e postar o que falta"
+                                                                className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all inline-flex items-center gap-1 ${
+                                                                    firedIds.has(row.cliente.id)
+                                                                        ? 'bg-green-600/30 text-green-300 border-green-500/40 cursor-default'
+                                                                        : row.isPartialStories
+                                                                        ? 'bg-amber-600/80 text-white border-amber-500/50 hover:bg-amber-600'
+                                                                        : 'bg-red-600/80 text-white border-red-500/50 hover:bg-red-600'
+                                                                }`}
+                                                            >
+                                                                {firingIds.has(row.cliente.id) ? (
+                                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                                ) : firedIds.has(row.cliente.id) ? (
+                                                                    <>✓ Enviado</>
+                                                                ) : row.isPartialStories ? (
+                                                                    <>
+                                                                        <RefreshCw className="w-3 h-3" /> Disparar Faltantes
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <Send className="w-3 h-3" /> Disparar
+                                                                    </>
+                                                                )}
+                                                            </button>
+                                                        )}
+
+                                                        <button
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                toggleRow(row.cliente.id);
+                                                            }}
+                                                            className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all inline-flex items-center gap-1 ${
+                                                                isExpanded 
+                                                                    ? 'bg-purple-600 text-white border-purple-500 shadow-sm'
+                                                                    : row.hasDuplicates
+                                                                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30'
+                                                                    : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800 hover:text-white'
+                                                            }`}
+                                                        >
+                                                            {isExpanded ? (
+                                                                <>Fechar <ChevronUp className="w-3.5 h-3.5" /></>
+                                                            ) : (
+                                                                <>Conferir <ChevronDown className="w-3.5 h-3.5" /></>
+                                                            )}
+                                                        </button>
+                                                    </div>
+                                                    {rowErrors[row.cliente.id] && (
+                                                        <span className="text-[10px] text-red-400">
+                                                            {rowErrors[row.cliente.id]}
+                                                        </span>
                                                     )}
-                                                </button>
+                                                </div>
                                             </td>
                                         </tr>
 

@@ -106,7 +106,7 @@ export async function POST(request: NextRequest) {
     }
 }
 
-// Disparo em lote (envia 1 webhook por cliente)
+// Disparo em lote (envia 1 webhook por cliente em lotes controlados de 5 sem sobrecarregar n8n/NocoDB)
 export async function PUT(request: NextRequest) {
     try {
         const body = await request.json();
@@ -116,80 +116,142 @@ export async function PUT(request: NextRequest) {
             return NextResponse.json({ error: 'Nenhum cliente para disparar' }, { status: 400 });
         }
 
-        // Buscar lista de clientes para checar quem tem Facebook
-        const allClients = await nocodb.clientes.list();
+        const today = getTodayBrazil();
+        const INTERVAL_MS = 5 * 60 * 1000;
+        const now = Date.now();
+
+        // Buscar clientes e todos os logs de hoje em APENAS 2 chamadas paralelas ao NocoDB (evita 90 chamadas simultâneas)
+        const [allClients, todayLogs] = await Promise.all([
+            nocodb.clientes.list(),
+            nocodb.webhookRetryLog.list({ date: today }),
+        ]);
+
         const clientMap = new Map<string, any>();
         for (const c of allClients) {
             clientMap.set(String(c.id), c);
             if (c.id_instagram) clientMap.set(String(c.id_instagram), c);
         }
 
-        const today = getTodayBrazil();
-        const INTERVAL_MS = 5 * 60 * 1000;
-        const now = Date.now();
+        const logsByIg = new Map<string, any[]>();
+        for (const log of todayLogs) {
+            const ig = String(log.id_instagram);
+            if (!logsByIg.has(ig)) logsByIg.set(ig, []);
+            logsByIg.get(ig)!.push(log);
+        }
 
-        // Envia 1 webhook separado para cada cliente respeitando os 5 minutos de intervalo
-        const results = await Promise.allSettled(
-            targets.map(async (target) => {
-                const cliente = clientMap.get(String(target.clienteId)) || (target.id_instagram ? clientMap.get(String(target.id_instagram)) : null);
-                const finalIdInstagram = cliente?.id_instagram || target.id_instagram;
+        const BATCH_SIZE = 5;
+        const summary: any[] = [];
 
-                if (finalIdInstagram) {
-                    const logs = await nocodb.webhookRetryLog.list({ date: today, id_instagram: finalIdInstagram });
-                    if (logs.length > 0) {
-                        const lastRetry = logs.reduce((latest, current) => {
-                            return new Date(current.disparado_em).getTime() > new Date(latest.disparado_em).getTime() ? current : latest;
-                        }, logs[0]);
+        for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+            const batch = targets.slice(i, i + BATCH_SIZE);
+
+            const batchResults = await Promise.allSettled(
+                batch.map(async (target) => {
+                    const cliente =
+                        clientMap.get(String(target.clienteId)) ||
+                        (target.id_instagram ? clientMap.get(String(target.id_instagram)) : null);
+                    const finalIdInstagram = cliente?.id_instagram || target.id_instagram;
+
+                    const clientLogs = finalIdInstagram ? (logsByIg.get(String(finalIdInstagram)) || []) : [];
+                    if (clientLogs.length > 0) {
+                        const lastRetry = clientLogs.reduce((latest, current) => {
+                            return new Date(current.disparado_em).getTime() > new Date(latest.disparado_em).getTime()
+                                ? current
+                                : latest;
+                        }, clientLogs[0]);
                         const lastTime = new Date(lastRetry.disparado_em).getTime();
                         if (now - lastTime < INTERVAL_MS) {
-                            return { clienteId: target.clienteId, ok: false, status: 429, error: 'Aguardando intervalo de 5 min' };
+                            const remainingMin = Math.ceil((INTERVAL_MS - (now - lastTime)) / 60000);
+                            return {
+                                clienteId: target.clienteId,
+                                ok: false,
+                                skippedInterval: true,
+                                status: 429,
+                                error: `Aguardando intervalo de 5 min (~${remainingMin}m)`,
+                            };
                         }
                     }
-                }
 
-                const hasFb = clientHasFacebook(cliente);
-                const targetUrl = resolveWebhookUrl(cliente, target.webhookUrl);
+                    const hasFb = clientHasFacebook(cliente);
+                    const targetUrl = resolveWebhookUrl(cliente, target.webhookUrl);
 
-                const payload = {
-                    id_instagram: finalIdInstagram,
-                    clienteId: cliente?.id || target.clienteId,
-                    nome_cliente: cliente?.nome_cliente,
-                    username_instagram: cliente?.username_instagram,
-                    id_pagina_facebook: cliente?.id_pagina_facebook || null,
-                    token_facebook: cliente?.token_facebook || null,
-                    tem_facebook: hasFb,
-                    trigger: 'nao_postado',
-                    timestamp: new Date().toISOString()
-                };
-
-                const res = await fetch(targetUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                });
-
-                if (res.ok && finalIdInstagram) {
-                    const logs = await nocodb.webhookRetryLog.list({ date: today, id_instagram: finalIdInstagram });
-                    await nocodb.webhookRetryLog.create({
+                    const payload = {
                         id_instagram: finalIdInstagram,
-                        data_postagem: today,
-                        tentativa: logs.length + 1,
-                        disparado_em: new Date().toISOString(),
-                        status: 'success',
+                        clienteId: cliente?.id || target.clienteId,
+                        nome_cliente: cliente?.nome_cliente,
+                        username_instagram: cliente?.username_instagram,
+                        id_pagina_facebook: cliente?.id_pagina_facebook || null,
+                        token_facebook: cliente?.token_facebook || null,
+                        tem_facebook: hasFb,
+                        trigger: 'nao_postado',
+                        timestamp: new Date().toISOString(),
+                    };
+
+                    const controller = new AbortController();
+                    const timeout = setTimeout(() => controller.abort(), 15000);
+                    let res: Response;
+                    try {
+                        res = await fetch(targetUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload),
+                            signal: controller.signal,
+                        });
+                    } finally {
+                        clearTimeout(timeout);
+                    }
+
+                    if (res.ok && finalIdInstagram) {
+                        try {
+                            await nocodb.webhookRetryLog.create({
+                                id_instagram: finalIdInstagram,
+                                data_postagem: today,
+                                tentativa: clientLogs.length + 1,
+                                disparado_em: new Date().toISOString(),
+                                status: 'success',
+                            });
+                        } catch (logErr) {
+                            console.error('Erro ao salvar log de webhook:', logErr);
+                        }
+                    }
+
+                    return {
+                        clienteId: target.clienteId,
+                        targetUrl,
+                        status: res.status,
+                        ok: res.ok,
+                        tem_facebook: hasFb,
+                        error: res.ok ? undefined : `HTTP ${res.status}`,
+                    };
+                })
+            );
+
+            batchResults.forEach((r, idx) => {
+                if (r.status === 'fulfilled') {
+                    summary.push(r.value);
+                } else {
+                    summary.push({
+                        clienteId: batch[idx].clienteId,
+                        ok: false,
+                        status: 500,
+                        error: r.reason?.message || 'Erro de conexão com webhook',
                     });
                 }
-
-                return { clienteId: target.clienteId, targetUrl, status: res.status, ok: res.ok, tem_facebook: hasFb };
-            })
-        );
-
-        const summary = results.map((r, i) => {
-            if (r.status === 'fulfilled') return r.value;
-            return { clienteId: targets[i].clienteId, ok: false, status: 500, error: r.reason?.message };
-        });
+            });
+        }
 
         const successCount = summary.filter(s => s.ok).length;
-        return NextResponse.json({ success: true, successCount, total: targets.length, summary });
+        const skippedCount = summary.filter(s => s.skippedInterval).length;
+        const failedCount = summary.length - successCount - skippedCount;
+
+        return NextResponse.json({
+            success: true,
+            successCount,
+            skippedCount,
+            failedCount,
+            total: targets.length,
+            summary,
+        });
     } catch (error: any) {
         console.error('Error bulk triggering webhooks:', error);
         return NextResponse.json(

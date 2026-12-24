@@ -142,15 +142,18 @@ export default function NovoClientePage() {
 
                     <div>
                         <label htmlFor="webhook" className="block text-sm font-medium text-slate-300 mb-2">
-                            Webhook (Opcional)
+                            Webhook (Automático se deixar em branco)
                         </label>
                         <input
                             {...register('webhook')}
                             type="url"
                             id="webhook"
                             className="w-full px-4 py-2 bg-slate-800/50 border border-slate-600 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500 placeholder-slate-500"
-                            placeholder="https://..."
+                            placeholder="Preenchido automaticamente conforme regra Instagram / Facebook"
                         />
+                        <p className="mt-1 text-[11px] text-slate-400">
+                            Se deixar vazio, será cadastrada automaticamente a webhook padrão (Instagram ou Facebook).
+                        </p>
                         {errors.webhook && (
                             <p className="mt-1 text-sm text-red-400">{errors.webhook.message}</p>
                         )}
