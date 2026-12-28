@@ -1,7 +1,7 @@
 import { Cliente, Conteudo, ControlePostagem, WebhookRetryLog, CarouselItem } from '@/types/database';
 
-const NOCODB_URL = process.env.NOCODB_URL || 'https://evolution-nocodb.5rqumh.easypanel.host';
-const NOCODB_API_TOKEN = process.env.NOCODB_API_TOKEN || 'C2l41lZPrFvg6UrzEpB6bwe0tD5bLMFWeuWjAlZD';
+const NOCODB_URL = process.env.NOCODB_URL || 'https://evolution-nocodb.ejsgf6.easypanel.host';
+const NOCODB_API_TOKEN = process.env.NOCODB_API_TOKEN || 'md0sYwxIg8rXk51gTy7ByAUwV-7AsN6lV5dJYwVc';
 
 export const DEFAULT_WEBHOOK_INSTAGRAM = 'https://criadordigital-n8n-webhook.5rqumh.easypanel.host/webhook/envia-nao-postagens';
 export const DEFAULT_WEBHOOK_FACEBOOK = 'https://criadordigital-n8n-webhook.5rqumh.easypanel.host/webhook/envia-nao-postagens-facebook';
@@ -14,12 +14,12 @@ export function resolveDefaultWebhook(data: { token_facebook?: string | null; id
 }
 
 const TABLES = {
-    CLIENTES: process.env.NOCODB_TABLE_CLIENTES || 'mvz746a2z270f7v',
-    CONTEUDOS: process.env.NOCODB_TABLE_CONTEUDOS || 'm9uqbp3heblqb41',
-    CONTROLE: process.env.NOCODB_TABLE_CONTROLE || 'm3cc20mid3cct83',
-    USUARIOS: process.env.NOCODB_TABLE_USUARIOS || 'm1cyi8srr85v2lg',
-    WEBHOOK_LOG: process.env.NOCODB_TABLE_WEBHOOK_LOG || 'mxvi5v4ah78l3k7',
-    TOKEN_FB: process.env.NOCODB_TABLE_TOKEN_FB || 'mw9xpm5dl6liiwj',
+    CLIENTES: process.env.NOCODB_TABLE_CLIENTES || 'mm5nrr8r8ivuwlr',
+    CONTEUDOS: process.env.NOCODB_TABLE_CONTEUDOS || 'mimzpkd05c7bnqz',
+    CONTROLE: process.env.NOCODB_TABLE_CONTROLE || 'mustl9rpj009wos',
+    USUARIOS: process.env.NOCODB_TABLE_USUARIOS || 'mjq4d2bkdnglb8w',
+    WEBHOOK_LOG: process.env.NOCODB_TABLE_WEBHOOK_LOG || 'mnn4gdj5k99916y',
+    TOKEN_FB: process.env.NOCODB_TABLE_TOKEN_FB || 'm39ur50umg7afuk',
 };
 
 async function nocoFetch<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -48,6 +48,34 @@ async function nocoFetch<T = any>(endpoint: string, options: RequestInit = {}): 
     }
 
     return response.json();
+}
+
+/**
+ * Safe record creation helper: if Postgres/NocoDB sequence is out-of-sync after CSV import
+ * ("This record already exists"), automatically fetches max(Id) + 1 and inserts explicitly.
+ */
+async function nocoCreateRecord(tableId: string, payload: Record<string, any>): Promise<any> {
+    try {
+        return await nocoFetch<any>(`/api/v2/tables/${tableId}/records`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        });
+    } catch (err: any) {
+        const msg = String(err?.message || '');
+        if (msg.toLowerCase().includes('already exists') || msg.toLowerCase().includes('duplicate')) {
+            const maxData = await nocoFetch<{ list: any[] }>(
+                `/api/v2/tables/${tableId}/records?sort=-Id&limit=1`
+            );
+            const maxRow = maxData.list?.[0];
+            const currentMax = Number(maxRow?.Id ?? maxRow?.id ?? 0);
+            const nextId = currentMax + 1;
+            return await nocoFetch<any>(`/api/v2/tables/${tableId}/records`, {
+                method: 'POST',
+                body: JSON.stringify({ ...payload, Id: nextId }),
+            });
+        }
+        throw err;
+    }
 }
 
 // ----------------------------------------
@@ -173,13 +201,7 @@ export const nocodb = {
                 'Token Facebook': data.token_facebook || null,
             };
 
-            const res = await nocoFetch<any>(
-                `/api/v2/tables/${TABLES.CLIENTES}/records`,
-                {
-                    method: 'POST',
-                    body: JSON.stringify(payload),
-                }
-            );
+            const res = await nocoCreateRecord(TABLES.CLIENTES, payload);
 
             // Fetch the full record to return
             const created = await nocodb.clientes.getById(res.Id || res.id);
@@ -286,13 +308,7 @@ export const nocodb = {
                 'ID Instagram': data.id_instagram || null,
             };
 
-            const res = await nocoFetch<any>(
-                `/api/v2/tables/${TABLES.CONTEUDOS}/records`,
-                {
-                    method: 'POST',
-                    body: JSON.stringify(payload),
-                }
-            );
+            const res = await nocoCreateRecord(TABLES.CONTEUDOS, payload);
 
             const created = await nocodb.conteudos.getById(res.Id || res.id);
             if (!created) throw new Error('Conteúdo criado mas não foi possível carregá-lo');
@@ -385,13 +401,7 @@ export const nocodb = {
                 'Conteúdo Postado': data.conteudo_postado || null,
             };
 
-            const res = await nocoFetch<any>(
-                `/api/v2/tables/${TABLES.CONTROLE}/records`,
-                {
-                    method: 'POST',
-                    body: JSON.stringify(payload),
-                }
-            );
+            const res = await nocoCreateRecord(TABLES.CONTROLE, payload);
 
             return {
                 id: String(res.Id || res.id),
@@ -485,13 +495,7 @@ export const nocodb = {
                 'Status': (data.status || 'pending').toUpperCase(),
             };
 
-            const res = await nocoFetch<any>(
-                `/api/v2/tables/${TABLES.WEBHOOK_LOG}/records`,
-                {
-                    method: 'POST',
-                    body: JSON.stringify(payload),
-                }
-            );
+            const res = await nocoCreateRecord(TABLES.WEBHOOK_LOG, payload);
 
             return {
                 id: String(res.Id || res.id),
