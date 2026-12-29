@@ -4,8 +4,8 @@ import { getTodayBrazil } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
-const WEBHOOK_ENVIA_NAO_POSTAGENS_INSTAGRAM = 'https://criadordigital-n8n-webhook.5rqumh.easypanel.host/webhook/envia-nao-postagens';
-const WEBHOOK_ENVIA_NAO_POSTAGENS_FACEBOOK = 'https://criadordigital-n8n-webhook.5rqumh.easypanel.host/webhook/envia-nao-postagens-facebook';
+const WEBHOOK_ENVIA_NAO_POSTAGENS_INSTAGRAM = 'https://n8n-webhook.ejsgf6.easypanel.host/webhook/envia-nao-postagens';
+const WEBHOOK_ENVIA_NAO_POSTAGENS_FACEBOOK = 'https://n8n-webhook.ejsgf6.easypanel.host/webhook/envia-nao-postagens-facebook';
 
 function clientHasFacebook(cliente: any): boolean {
     if (!cliente) return false;

@@ -3,8 +3,8 @@ import { Cliente, Conteudo, ControlePostagem, WebhookRetryLog, CarouselItem } fr
 const NOCODB_URL = process.env.NOCODB_URL || 'https://evolution-nocodb.ejsgf6.easypanel.host';
 const NOCODB_API_TOKEN = process.env.NOCODB_API_TOKEN || 'md0sYwxIg8rXk51gTy7ByAUwV-7AsN6lV5dJYwVc';
 
-export const DEFAULT_WEBHOOK_INSTAGRAM = 'https://criadordigital-n8n-webhook.5rqumh.easypanel.host/webhook/envia-nao-postagens';
-export const DEFAULT_WEBHOOK_FACEBOOK = 'https://criadordigital-n8n-webhook.5rqumh.easypanel.host/webhook/envia-nao-postagens-facebook';
+export const DEFAULT_WEBHOOK_INSTAGRAM = 'https://n8n-webhook.ejsgf6.easypanel.host/webhook/envia-nao-postagens';
+export const DEFAULT_WEBHOOK_FACEBOOK = 'https://n8n-webhook.ejsgf6.easypanel.host/webhook/envia-nao-postagens-facebook';
 
 export function resolveDefaultWebhook(data: { token_facebook?: string | null; id_pagina_facebook?: string | null; webhook?: string | null }): string {
     const custom = (data.webhook || '').trim();
