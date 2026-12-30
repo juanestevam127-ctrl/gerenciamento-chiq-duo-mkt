@@ -546,10 +546,23 @@ export const nocodb = {
     unidades: {
         async list(): Promise<UnidadeProspeccao[]> {
             const sortParam = encodeURIComponent('Estado,Cidade,Nome');
-            const data = await nocoFetch<{ list: any[] }>(
-                `/api/v2/tables/${TABLES.UNIDADES}/records?sort=${sortParam}&limit=2000`
-            );
-            return (data.list || []).map(mapUnidade);
+            const allRows: any[] = [];
+            let offset = 0;
+            const pageSize = 1000;
+
+            while (true) {
+                const data = await nocoFetch<{ list: any[]; pageInfo?: { isLastPage?: boolean } }>(
+                    `/api/v2/tables/${TABLES.UNIDADES}/records?sort=${sortParam}&limit=${pageSize}&offset=${offset}`
+                );
+                const list = data.list || [];
+                allRows.push(...list);
+                if (data.pageInfo?.isLastPage || list.length < pageSize) {
+                    break;
+                }
+                offset += pageSize;
+            }
+
+            return allRows.map(mapUnidade);
         },
 
         async createMany(items: Partial<UnidadeProspeccao>[]): Promise<number> {
