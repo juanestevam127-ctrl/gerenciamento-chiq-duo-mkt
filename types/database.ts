@@ -69,3 +69,26 @@ export interface WebhookRetryLog {
 export type TipoConteudo = 'imagem_estatica' | 'carrossel' | 'reels' | 'stories';
 
 export type StatusPostagem = 'COMPLETED' | 'PENDING' | 'MISSED' | 'NO_CONTENT';
+
+export type StatusProspeccao =
+    | 'nao_contatado'
+    | 'em_contato'
+    | 'interessado'
+    | 'proposta_enviada'
+    | 'ja_e_cliente'
+    | 'sem_interesse';
+
+export interface UnidadeProspeccao {
+    id: string;
+    codigo: string;
+    nome: string;
+    cidade: string;
+    estado: string;
+    endereco?: string;
+    telefone?: string;
+    status: StatusProspeccao;
+    ultimo_contato?: string;
+    proximo_followup?: string;
+    observacoes?: string;
+    created_at?: string;
+}

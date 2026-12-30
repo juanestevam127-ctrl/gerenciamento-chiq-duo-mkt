@@ -1,4 +1,4 @@
-import { Cliente, Conteudo, ControlePostagem, WebhookRetryLog, CarouselItem } from '@/types/database';
+import { Cliente, Conteudo, ControlePostagem, WebhookRetryLog, CarouselItem, UnidadeProspeccao, StatusProspeccao } from '@/types/database';
 
 const NOCODB_URL = process.env.NOCODB_URL || 'https://evolution-nocodb.ejsgf6.easypanel.host';
 const NOCODB_API_TOKEN = process.env.NOCODB_API_TOKEN || 'md0sYwxIg8rXk51gTy7ByAUwV-7AsN6lV5dJYwVc';
@@ -20,6 +20,7 @@ const TABLES = {
     USUARIOS: process.env.NOCODB_TABLE_USUARIOS || 'mjq4d2bkdnglb8w',
     WEBHOOK_LOG: process.env.NOCODB_TABLE_WEBHOOK_LOG || 'mnn4gdj5k99916y',
     TOKEN_FB: process.env.NOCODB_TABLE_TOKEN_FB || 'm39ur50umg7afuk',
+    UNIDADES: process.env.NOCODB_TABLE_UNIDADES || 'mfc44usa1ye264f',
 };
 
 async function nocoFetch<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -148,6 +149,23 @@ function mapWebhookRetryLog(row: any): WebhookRetryLog {
         tentativa: Number(row.Tentativa || row.tentativa || 1),
         disparado_em: row['Disparado Em'] || row.disparado_em || row.CreatedAt || '',
         status: (row.Status || row.status || 'pending').toLowerCase() as any,
+    };
+}
+
+function mapUnidade(row: any): UnidadeProspeccao {
+    return {
+        id: String(row.Id ?? row.id ?? ''),
+        codigo: String(row.Codigo || row.codigo || ''),
+        nome: row.Nome || row.nome || '',
+        cidade: row.Cidade || row.cidade || '',
+        estado: row.Estado || row.estado || '',
+        endereco: row.Endereco || row.endereco || undefined,
+        telefone: row.Telefone || row.telefone || undefined,
+        status: (row.Status || row.status || 'nao_contatado') as StatusProspeccao,
+        ultimo_contato: row['Ultimo Contato'] || row.ultimo_contato || undefined,
+        proximo_followup: row['Proximo Followup'] || row.proximo_followup || undefined,
+        observacoes: row.Observacoes || row.observacoes || undefined,
+        created_at: row.CreatedAt || row.created_at || '',
     };
 }
 
@@ -520,6 +538,58 @@ export const nocodb = {
                     body: JSON.stringify(payload),
                 }
             );
+            return true;
+        },
+    },
+
+    // ---------------- UNIDADES PROSPECCAO ----------------
+    unidades: {
+        async list(): Promise<UnidadeProspeccao[]> {
+            const sortParam = encodeURIComponent('Estado,Cidade,Nome');
+            const data = await nocoFetch<{ list: any[] }>(
+                `/api/v2/tables/${TABLES.UNIDADES}/records?sort=${sortParam}&limit=2000`
+            );
+            return (data.list || []).map(mapUnidade);
+        },
+
+        async createMany(items: Partial<UnidadeProspeccao>[]): Promise<number> {
+            if (!items || items.length === 0) return 0;
+            const BATCH = 50;
+            let inserted = 0;
+            for (let i = 0; i < items.length; i += BATCH) {
+                const chunk = items.slice(i, i + BATCH).map(u => ({
+                    'Codigo': u.codigo || '',
+                    'Nome': u.nome || '',
+                    'Cidade': u.cidade || '',
+                    'Estado': u.estado || '',
+                    'Endereco': u.endereco || null,
+                    'Telefone': u.telefone || null,
+                    'Status': u.status || 'nao_contatado',
+                    'Ultimo Contato': u.ultimo_contato || null,
+                    'Proximo Followup': u.proximo_followup || null,
+                    'Observacoes': u.observacoes || null,
+                }));
+                await nocoFetch(`/api/v2/tables/${TABLES.UNIDADES}/records`, {
+                    method: 'POST',
+                    body: JSON.stringify(chunk),
+                });
+                inserted += chunk.length;
+            }
+            return inserted;
+        },
+
+        async update(id: string | number, data: Partial<UnidadeProspeccao>): Promise<boolean> {
+            const payload: Record<string, any> = { Id: Number(id) };
+            if (data.status !== undefined) payload['Status'] = data.status;
+            if (data.ultimo_contato !== undefined) payload['Ultimo Contato'] = data.ultimo_contato || null;
+            if (data.proximo_followup !== undefined) payload['Proximo Followup'] = data.proximo_followup || null;
+            if (data.observacoes !== undefined) payload['Observacoes'] = data.observacoes || null;
+            if (data.telefone !== undefined) payload['Telefone'] = data.telefone || null;
+
+            await nocoFetch(`/api/v2/tables/${TABLES.UNIDADES}/records`, {
+                method: 'PATCH',
+                body: JSON.stringify(payload),
+            });
             return true;
         },
     },

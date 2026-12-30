@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
     LayoutDashboard,
     Users,
+    Store,
     FileText,
     Calendar,
     Settings,
@@ -15,6 +16,7 @@ import {
 const navigation = [
     { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
     { name: 'Clientes', href: '/clientes', icon: Users },
+    { name: 'Unidades', href: '/unidades', icon: Store },
     { name: 'Conteúdos', href: '/conteudos', icon: FileText },
     { name: 'Postagens', href: '/postagens', icon: Calendar },
     { name: 'Configurações', href: '/configuracoes', icon: Settings },
